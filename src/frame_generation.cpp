@@ -446,36 +446,6 @@ bool MakeConstants(const FgSceneInputs& in, bool reset, sl::Constants* c, std::s
 
 // --- UI capture --------------------------------------------------------------------------------------------------
 
-DXGI_FORMAT Typed(DXGI_FORMAT f) {
-  switch (f) {
-    case DXGI_FORMAT_R8G8B8A8_TYPELESS: return DXGI_FORMAT_R8G8B8A8_UNORM;
-    case DXGI_FORMAT_B8G8R8A8_TYPELESS: return DXGI_FORMAT_B8G8R8A8_UNORM;
-    case DXGI_FORMAT_R10G10B10A2_TYPELESS: return DXGI_FORMAT_R10G10B10A2_UNORM;
-    case DXGI_FORMAT_R16G16B16A16_TYPELESS: return DXGI_FORMAT_R16G16B16A16_FLOAT;
-    default: return f;
-  }
-}
-
-ID3D12Resource* CreateTexture(ID3D12Device* device, uint32_t width, uint32_t height, DXGI_FORMAT format,
-                              D3D12_RESOURCE_FLAGS flags, D3D12_RESOURCE_STATES state, const wchar_t* name) {
-  D3D12_HEAP_PROPERTIES heap = {};
-  heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-  D3D12_RESOURCE_DESC desc = {};
-  desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-  desc.Width = width;
-  desc.Height = height;
-  desc.DepthOrArraySize = 1;
-  desc.MipLevels = 1;
-  desc.Format = format;
-  desc.SampleDesc.Count = 1;
-  desc.Flags = flags;
-  ID3D12Resource* res = nullptr;
-  if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, nullptr, IID_PPV_ARGS(&res))))
-    return nullptr;
-  res->SetName(name);
-  return res;
-}
-
 constexpr D3D12_RESOURCE_STATES kTagged = D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE;
 constexpr uint32_t kSrvSlots = 4;  // descriptor pairs (UI layer copy, alpha): a new pair whenever the textures change
 
@@ -632,14 +602,15 @@ void FrameGeneration::Shutdown() {
   g_attached = false;
   RemoveHooks();
   {
+    DeferredReleaseList to_release;
     std::lock_guard lock(ui_mutex_);
     ReleaseUiTargets();
-    for (const Retired& r : retired_) r.res->Release();
+    for (Retired& r : retired_) to_release.Take(r.res);
     retired_.clear();
-    Release(alpha_pso_);
-    Release(rs_);
-    Release(srv_heap_);
-    Release(rtv_heap_);
+    to_release.Take(alpha_pso_);
+    to_release.Take(rs_);
+    to_release.Take(srv_heap_);
+    to_release.Take(rtv_heap_);
   }
   g_sl.shutdown();
   if (g_sl_device != nullptr) g_sl_device->Release();
@@ -733,12 +704,12 @@ bool FrameGeneration::CreateUiTargets(DXGI_FORMAT format, uint32_t width, uint32
     srv_increment_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     rtv_increment_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
   }
-  hudless_ = CreateTexture(device_, width, height, format, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, kTagged,
-                           L"EldenRingDLSS frame generation scene without UI");
-  alpha_ = CreateTexture(device_, width, height, DXGI_FORMAT_R8_UNORM, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
-                         kTagged, L"EldenRingDLSS frame generation UI alpha");
-  backup_ = CreateTexture(device_, width, height, ui_desc.Format, D3D12_RESOURCE_FLAG_NONE,
-                          D3D12_RESOURCE_STATE_COPY_SOURCE, L"EldenRingDLSS frame generation UI layer copy");
+  hudless_ = CreateTex2D(device_, width, height, format, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, kTagged,
+                         L"EldenRingDLSS frame generation scene without UI");
+  alpha_ = CreateTex2D(device_, width, height, DXGI_FORMAT_R8_UNORM, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+                       kTagged, L"EldenRingDLSS frame generation UI alpha");
+  backup_ = CreateTex2D(device_, width, height, ui_desc.Format, D3D12_RESOURCE_FLAG_NONE,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE, L"EldenRingDLSS frame generation UI layer copy");
   if (hudless_ == nullptr || alpha_ == nullptr || backup_ == nullptr) {
     ReleaseUiTargets();
     Log(1, "Frame generation: the UI capture textures could not be created.");
@@ -752,7 +723,7 @@ bool FrameGeneration::CreateUiTargets(DXGI_FORMAT format, uint32_t width, uint32
   D3D12_CPU_DESCRIPTOR_HANDLE cpu = srv_heap_->GetCPUDescriptorHandleForHeapStart();
   cpu.ptr += static_cast<SIZE_T>(srv_slot_) * 2 * srv_increment_;
   D3D12_SHADER_RESOURCE_VIEW_DESC sv = {};
-  sv.Format = Typed(ui_desc.Format);
+  sv.Format = ColorSrvFormat(ui_desc.Format);
   sv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
   sv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
   sv.Texture2D.MipLevels = 1;
@@ -814,7 +785,7 @@ bool FrameGeneration::BeginUi(ID3D12GraphicsCommandList* cmd, ID3D12Resource* ui
   D3D12_CPU_DESCRIPTOR_HANDLE ui_rtv = rtv_heap_->GetCPUDescriptorHandleForHeapStart();
   ui_rtv.ptr += rtv_increment_;
   D3D12_RENDER_TARGET_VIEW_DESC rv = {};
-  rv.Format = Typed(ud.Format);
+  rv.Format = ColorSrvFormat(ud.Format);
   rv.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
   device_->CreateRenderTargetView(ui, &rv, ui_rtv);
   D3D12_GPU_DESCRIPTOR_HANDLE table = srv_heap_->GetGPUDescriptorHandleForHeapStart();
@@ -970,10 +941,11 @@ void FrameGeneration::AfterPresent() {
       status_ = "running";
     }
   }
+  DeferredReleaseList to_release;
   std::lock_guard lock(ui_mutex_);
   for (auto it = retired_.begin(); it != retired_.end();) {
     if (next > it->frame + 8) {
-      it->res->Release();
+      to_release.Take(it->res);
       it = retired_.erase(it);
     } else {
       ++it;

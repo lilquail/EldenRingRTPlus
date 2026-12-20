@@ -1,9 +1,14 @@
-Elden Ring DLSS @VERSION@
-https://github.com/masonpetrosky/EldenRingDLSS
+Elden Ring RT+ (@RELEASE_LABEL@, based on Elden Ring DLSS @VERSION@)
+By Leputen IV — independent fork of Mason Petrosky's Elden Ring DLSS (upstream attribution: https://github.com/masonpetrosky/EldenRingDLSS).
+Please report RT+ bugs and questions on the Elden Ring RT+ release/mod page — do NOT report RT+ issues to Mason Petrosky's upstream Elden Ring DLSS repository.
 
-A ReShade add-on that replaces ELDEN RING's temporal anti-aliasing with NVIDIA DLSS: DLAA at native resolution, or
-DLSS upscaling from a lower render resolution. Offline only: the game runs without Easy Anti-Cheat through me3, which
-also keeps it off the matchmaking servers. Do not take it online.
+A ReShade 6.8+ add-on for ELDEN RING (Direct3D 12) that adds a Vanilla+ DXR 1.1 Ray Tracing stack (full-resolution
+ambient occlusion, soft sun shadows, local light shadows, hybrid glossy reflections on opaque surfaces, foliage & cloth
+translucency, and expanded world geometry coverage) alongside NVIDIA DLSS / DLAA, Ray Reconstruction, Frame Generation,
+Reflex, vegetation/character motion vectors, and native-resolution water reflections.
+
+Offline only: the game runs without Easy Anti-Cheat through me3, which also keeps it off the matchmaking servers.
+Do not take it online.
 
 Requirements
 ------------
@@ -21,13 +26,15 @@ Installing
 2. Get ReShade64.dll out of the ReShade installer: the installer .exe is also a zip archive, so open it with 7-Zip
    (right-click > 7-Zip > Open archive) and extract ReShade64.dll. If you already installed the add-on version of
    ReShade into another 64-bit DirectX game, the dxgi.dll it put there is the same file.
-3. Put that file into the EldenRingDLSS folder and rename it to ReShade64.asi. The folder then holds
+3. Put that file into the EldenRingRTPlus folder and rename it to ReShade64.asi. The folder then holds
    ReShade64.asi, EldenRingDLSS.addon64, NVIDIA's DLLs (nvngx_dlss.dll, nvngx_dlssd.dll, nvngx_dlssg.dll and five
    sl.*.dll), EldenRingDLSS.ini and ReShade.ini.
-4. Start the game by double-clicking EldenRingDLSS.me3 (or: me3 launch --auto-detect -p <path to EldenRingDLSS.me3>).
+4. Start the game by double-clicking EldenRingRTPlus.me3 (or: me3 launch --auto-detect -p <path to EldenRingRTPlus.me3>).
 
-Already using an me3 profile with other mods? Copy the [[natives]] entry from EldenRingDLSS.me3 into your profile
-and adjust its path (relative to your profile file), or move the EldenRingDLSS folder next to your profile.
+Already using an me3 profile with other mods? Copy the [[natives]] entry from EldenRingRTPlus.me3 into your profile
+and adjust its path (relative to your profile file), or move the EldenRingRTPlus folder next to your profile.
+Note: EldenRingRTPlus uses its own folder and .me3 profile so it will not overwrite an existing EldenRingDLSS install,
+but do not load both EldenRingDLSS and EldenRingRTPlus in the same profile at the same time.
 
 Without me3: the add-on also works in a regular ReShade install (6.8 or newer with full add-on support) while the
 game runs without Easy Anti-Cheat. Put EldenRingDLSS.addon64, the nvngx_*.dll and sl.*.dll files and
@@ -35,21 +42,26 @@ EldenRingDLSS.ini next to ReShade's DLL.
 
 Using it
 --------
+- F8 toggles RT+ for this session. You can also use Ray Tracing -> Enable RT+ in the overlay.
+  If DLSS is bound to F8, use F7 for RT+. Your preset, DLSS settings and render scale stay unchanged.
+  Leave the game's Ray Tracing Quality enabled and let frame times settle for a few seconds after each switch.
 - F9 switches between DLSS and the game's TAA (and saves the choice).
-- The Home key opens the ReShade overlay; the "Add-ons" tab has the settings (preset, render scale, sharpening,
-  motion vectors, ...). They are saved to EldenRingDLSS\EldenRingDLSS.ini, which documents each one.
-- Upscaling: set RenderScale (0.67 Quality, 0.58 Balanced, 0.50 Performance) and restart the game. It is tested at
-  4K; other output resolutions may show problems in some post-processing effects.
-- Ray tracing: if you play with it, use Ray Reconstruction; it looks far better than the game's own denoisers. With
-  the game's Ray Tracing Quality on (graphics settings), tick "Ray Reconstruction" in the overlay.
-  DLSS Ray Reconstruction then replaces the game's ray tracing denoisers (sharper shadows of grass and leaves, less
-  ghosting under trees), and the add-on traces the sun shadows and ambient occlusion itself. Best with upscaling: at
-  4K on an RTX 5070 Ti it takes about 4 ms at RenderScale 0.50 and 12 ms at 1.00.
-- Frame generation (experimental): set FrameGeneration=2 in EldenRingDLSS.ini (or "Frame generation" in the overlay)
-  and restart the game. DLSS Frame Generation then shows a generated frame between every two of the game's, with
-  the HUD kept sharp, and turns Reflex on. RTX 50 cards can also show 3 to 6 frames per rendered frame, or a dynamic
-  number (-1). It pauses while the game's window is not focused.
-- The ReShade log (EldenRingDLSS\ReShade.log) has the add-on's messages, prefixed [ERDLSS].
+- The Home key opens the ReShade overlay; the "Add-ons" tab -> "Elden Ring RT+" has all settings grouped under
+  Graphics, Ray Tracing, Image Quality, Advanced Settings, and Diagnostics, plus Restore Defaults. Settings save to
+  EldenRingRTPlus\EldenRingDLSS.ini (deleting the INI also resets cleanly to the shipped Balanced defaults).
+- Upscaling: choose a preset under Graphics -> Upscaling (DLAA 100%, Quality 67%, Balanced 58%, Performance 50%) or
+  drag the Render scale slider freely. Switching from 100% to upscaling updates texture mip bias on restart.
+- Ray Tracing (requires ELDEN RING's in-game Ray Tracing Quality enabled in Graphics Settings):
+  - Choose a Quality preset under Ray Tracing (Performance, Balanced [default], or Quality). Presets are non-locking:
+    every individual effect toggle and expandable settings panel remains freely editable (manual edits show "Custom").
+  - Keep "Ray Reconstruction" enabled (on by default) — DLSS Ray Reconstruction denoises the full-res RT signals cleanly
+    and replaces the game's blurry denoisers.
+  - Note: "Hybrid Glossy Reflections (Opaque)" improves glossy specular lighting on wet stone, armor, metal, and marble
+    using previous-frame screen lighting + simplified off-screen geometry (it is not full 1:1 mirror RT reflections and
+    does not change water, which uses Native-Resolution Water Reflections).
+- Frame Generation: set Frame Generation under Graphics (2x on RTX 40/50, 3x-6x or Dynamic on RTX 50) and restart the
+  game. Keeps the HUD sharp and enables NVIDIA Reflex automatically. Pauses while the window is unfocused.
+- The ReShade log (EldenRingRTPlus\ReShade.log) has the add-on's messages, prefixed [ERDLSS].
 
 Not getting more frames?
 ------------------------
@@ -67,11 +79,13 @@ Troubleshooting
 - The game does not start or hangs: make sure ReShade is the "full add-on support" version, 6.8 or newer, and that
   no other ReShade, DLSS or upscaler mod (dxgi.dll, d3d12.dll, dinput8.dll, ...) sits in the game folder. Steam must
   be running. To tell ReShade and me3 from the add-on, move EldenRingDLSS.addon64 out of the folder and try again.
-- Report problems on GitHub or Nexus with EldenRingDLSS\ReShade.log, your GPU, driver, resolution and settings.
+- Support & bug reports: please report Elden Ring RT+ issues on the Elden Ring RT+ release/mod page (not on Mason
+  Petrosky's upstream Elden Ring DLSS repository) and attach EldenRingRTPlus\ReShade.log, your GPU, driver, resolution,
+  and settings.
 
 Uninstalling
 ------------
-Delete the EldenRingDLSS folder and EldenRingDLSS.me3. Nothing is written to the game folder.
+Delete the EldenRingRTPlus folder and EldenRingRTPlus.me3. Nothing is written to the game folder.
 
 Known limitations
 -----------------
@@ -84,10 +98,11 @@ Known limitations
 
 Licenses
 --------
-The add-on's own code is MIT licensed (licenses\LICENSE.txt). EldenRingDLSS.addon64 contains NVIDIA's DLSS SDK
-library, and nvngx_dlss.dll, nvngx_dlssd.dll and nvngx_dlssg.dll are NVIDIA's DLSS runtime; both are under NVIDIA's
-RTX SDKs license (licenses\NVIDIA-RTX-SDKs-LICENSE.txt). The sl.*.dll files are NVIDIA Streamline
-(licenses\Streamline-LICENSE.txt), with its Reflex parts under licenses\Reflex-LICENSE.txt. The add-on also contains
-code from ReShade (licenses\ReShade-LICENSE.md) and NVIDIA's NVAPI (licenses\NVAPI-LICENSE.txt), and uses Dear
-ImGui's headers (licenses\ImGui-LICENSE.txt). Not affiliated with or endorsed by FromSoftware, Bandai Namco or
-NVIDIA. ELDEN RING is a trademark of its owners; NVIDIA and DLSS are trademarks of NVIDIA Corporation.
+The add-on's own code is MIT licensed (licenses\LICENSE.txt), forked from Mason Petrosky's Elden Ring DLSS.
+EldenRingDLSS.addon64 contains NVIDIA's DLSS SDK library, and nvngx_dlss.dll, nvngx_dlssd.dll and nvngx_dlssg.dll are
+NVIDIA's DLSS runtime; both are under NVIDIA's RTX SDKs license (licenses\NVIDIA-RTX-SDKs-LICENSE.txt). The sl.*.dll
+files are NVIDIA Streamline (licenses\Streamline-LICENSE.txt), with its Reflex parts under licenses\Reflex-LICENSE.txt.
+The add-on also contains code from ReShade (licenses\ReShade-LICENSE.md), NVIDIA NVAPI (licenses\NVAPI-LICENSE.txt),
+MinHook (licenses\MinHook-LICENSE.txt, BSD-2-Clause), and Dear ImGui headers (licenses\ImGui-LICENSE.txt). Not
+affiliated with or endorsed by FromSoftware, Bandai Namco or NVIDIA. ELDEN RING is a trademark of its owners; NVIDIA
+and DLSS are trademarks of NVIDIA Corporation.

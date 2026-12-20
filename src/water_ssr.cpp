@@ -89,11 +89,20 @@ bool WaterSsr::Init(ID3D12Device* device) {
   return true;
 }
 
-void WaterSsr::Release(Set& set) {
-  erdlss::Release(set.reflection);
-  erdlss::Release(set.blur);
-  erdlss::Release(set.linear_depth);
-  erdlss::Release(set.depth);
+void WaterSsr::Release(Set& set, std::vector<IUnknown*>* out_release) {
+  auto drop = [out_release](ID3D12Resource*& p) {
+    if (p == nullptr) return;
+    if (out_release != nullptr) {
+      out_release->push_back(p);
+      p = nullptr;
+    } else {
+      erdlss::Release(p);
+    }
+  };
+  drop(set.reflection);
+  drop(set.blur);
+  drop(set.linear_depth);
+  drop(set.depth);
 }
 
 void WaterSsr::Shutdown() {
@@ -135,7 +144,7 @@ ID3D12Resource* WaterSsr::Texture(uint32_t width, uint32_t height, uint16_t mips
   return res;
 }
 
-bool WaterSsr::Create(uint32_t width, uint32_t height) {
+bool WaterSsr::Create(uint32_t width, uint32_t height, std::vector<IUnknown*>* out_release) {
   bytes_ = 0;
   Set set;
   set.reflection = Texture(width, height, kMips, kReflectionFormat, false);
@@ -143,7 +152,7 @@ bool WaterSsr::Create(uint32_t width, uint32_t height) {
   set.linear_depth = Texture(width, height, 1, kLinearDepthFormat, false);
   set.depth = Texture(width, height, 1, kDepthFormat, true);
   if (set.reflection == nullptr || set.blur == nullptr || set.linear_depth == nullptr || set.depth == nullptr) {
-    Release(set);
+    Release(set, out_release);
     bytes_ = 0;
     return false;
   }
@@ -193,11 +202,12 @@ bool WaterSsr::Create(uint32_t width, uint32_t height) {
   return true;
 }
 
-bool WaterSsr::Prepare(uint32_t engine_width, uint32_t engine_height, float share_x, float share_y, uint64_t frame) {
+bool WaterSsr::Prepare(uint32_t engine_width, uint32_t engine_height, float share_x, float share_y, uint64_t frame,
+                       std::vector<IUnknown*>* out_release) {
   frame_ = frame;
-  std::erase_if(retired_, [frame](Retired& r) {
+  std::erase_if(retired_, [frame, out_release](Retired& r) {
     if (frame < r.frame + kRetireFrames) return false;
-    Release(r.set);
+    Release(r.set, out_release);
     return true;
   });
   if (rs_ == nullptr || engine_width == 0 || engine_height == 0) return false;
@@ -217,7 +227,7 @@ bool WaterSsr::Prepare(uint32_t engine_width, uint32_t engine_height, float shar
     if (set_.reflection != nullptr) retired_.push_back({set_, frame});
     set_ = Set();
     width_ = height_ = 0;
-    if (!Create(width, height)) {
+    if (!Create(width, height, out_release)) {
       status_ = "could not create the " + std::to_string(width) + "x" + std::to_string(height) + " textures";
       return false;
     }

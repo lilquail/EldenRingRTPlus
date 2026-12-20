@@ -25,13 +25,14 @@ bool PreLists::Init(ID3D12Device* device) {
 }
 
 void PreLists::Shutdown() {
+  DeferredReleaseList to_release;
   std::lock_guard lock(mutex_);
   for (Submission& sub : lists_) {
-    Release(sub.list);
-    Release(sub.allocator);
+    to_release.Take(sub.list);
+    to_release.Take(sub.allocator);
     sub.done = 0;
   }
-  Release(fence_);
+  to_release.Take(fence_);
   fence_value_ = 0;
   if (event_ != nullptr) CloseHandle(event_);
   event_ = nullptr;

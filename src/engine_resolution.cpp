@@ -8,6 +8,8 @@
 
 #include <cstring>
 
+#include "pe_pattern.hpp"
+
 namespace erdlss {
 namespace {
 
@@ -16,37 +18,16 @@ constexpr uint8_t kPattern[] = {0x48, 0x8B, 0x05, 0, 0, 0, 0, 0x4C, 0x8B, 0x68, 
 constexpr bool kWildcard[] = {false, false, false, true, true, true, true, false,
                               false, false, false, false, false, false, false, false};
 
-bool GuardedCopy(void* dst, const void* src, size_t size) {
-  __try {
-    std::memcpy(dst, src, size);
-    return true;
-  } __except (EXCEPTION_EXECUTE_HANDLER) {
-    return false;
-  }
-}
-
 }  // namespace
 
 bool EngineResolution::Find() {
   const auto* const base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
-  const auto* const dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-  const auto* const nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
-  const IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(nt);
-  for (WORD s = 0; s < nt->FileHeader.NumberOfSections; ++s, ++section) {
-    if ((section->Characteristics & IMAGE_SCN_MEM_EXECUTE) == 0) continue;
-    const uint8_t* const begin = base + section->VirtualAddress;
-    const size_t size = section->Misc.VirtualSize;
-    for (size_t i = 0; i + sizeof(kPattern) <= size; ++i) {
-      bool match = true;
-      for (size_t k = 0; k < sizeof(kPattern) && match; ++k) match = kWildcard[k] || begin[i + k] == kPattern[k];
-      if (!match) continue;
-      int32_t disp;
-      std::memcpy(&disp, begin + i + 3, 4);
-      global_ = reinterpret_cast<uintptr_t>(begin + i + 7) + disp;
-      return true;
-    }
-  }
-  return false;
+  const uintptr_t match = FindUniqueExecPattern(base, kPattern, kWildcard, sizeof(kPattern));
+  if (match == 0) return false;
+  int32_t disp = 0;
+  std::memcpy(&disp, reinterpret_cast<const void*>(match + 3), 4);
+  global_ = match + 7 + disp;
+  return true;
 }
 
 uintptr_t EngineResolution::Context() const {

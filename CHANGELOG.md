@@ -1,5 +1,31 @@
 # Changelog
 
+## RT+ Preview 1 (fork of Elden Ring DLSS 0.4.1)
+
+New — Vanilla+ DXR 1.1 Ray Tracing Stack (preserves Elden Ring's lighting, atmosphere, and regional color grading):
+- **Enhanced Ambient Occlusion:** Full-resolution 1-ray/px first-hit binary RTAO with alpha-tested foliage support and
+  automatic far-range scaling (up to 150 m on distant cliffs, castles, and mountains), replacing Elden Ring's half-res
+  RTAO and denoiser passes.
+- **Physical Sun Shadows:** Soft contact-hardening solar disk shadows (`0.53°` physical sun, unlimited world trace
+  distance), alpha-cutout canopy traversal, Turquin GGX specular, optional removal of unshadowed artificial fill
+  lights (on by default), and automatic bypass of Elden Ring's native sun shadow RayGen + denoiser.
+- **Local Light Shadows:** Ray-traced shadows for torches, lanterns, braziers, and spell lights (tiled + hero point and
+  spot lights) using weighted RIS sampling with exact native intensity/falloff parity.
+- **Hybrid Glossy Reflections (Opaque):** Two-pass GGX specular reflections on wet stone, armor, metal, and marble
+  using Layer 1 previous-frame screen lighting, a 5 cm floating-origin-invariant surface/emission cache, and DLSS-RR
+  `SpecularHitDistance` (water keeps Native-Resolution Water Reflections).
+- **Foliage & Cloth Translucency:** Physically based backlit sun and local-light transmission through leaves, grass,
+  banners, and thin surfaces.
+- **Expanded World Geometry & Performance:**
+  - Persistent expanded TLAS capturing missing static buildings, props, cliffs, and towers with spatial clustering and
+    off-screen retention (`250 m` Performance / `1000 m` Balanced / `All` Quality).
+  - Extended tree shadow range (`120 m` / `180 m` / `250 m`) with distant tree wind-freeze (`50 m` / `60 m` / `80 m`).
+  - Batched BLAS refits (`RtBlasGroupCap=128` default) and engine parallel worker job-list optimization (`O(N^2)` -> `O(N)`).
+- **Overhauled Overlay & Non-Locking Presets:**
+  - Clean `Graphics`, `Ray Tracing`, `Image Quality`, `Advanced Settings`, and `Diagnostics` sections with inline
+    expandable effect settings, a single unified mutually-exclusive `Debug view` selector, and `Restore Defaults`.
+  - Non-locking **Performance**, **Balanced** (shipped default), and **Quality** RT presets independent of DLSS render scale.
+
 ## 0.4.1 (2026-10-23)
 
 Fixes:

@@ -196,22 +196,23 @@ bool WindMotion::Init(ID3D12Device* device, uint32_t capacity) {
 
 void WindMotion::Shutdown() {
   ready_ = false;
+  DeferredReleaseList to_release;
   {
     std::unique_lock lock(pipelines_mutex_);
     for (auto& [game, psos] : pipelines_) {
-      Release(psos.prev);
-      Release(psos.cur);
-      Release(psos.full);
+      to_release.Take(psos.prev);
+      to_release.Take(psos.cur);
+      to_release.Take(psos.full);
     }
     pipelines_.clear();
-    for (ID3D12PipelineState*& pso : retired_) Release(pso);
+    for (ID3D12PipelineState*& pso : retired_) to_release.Take(pso);
     retired_.clear();
-    for (auto& [layout, root] : roots_) Release(root.signature);
+    for (auto& [layout, root] : roots_) to_release.Take(root.signature);
     roots_.clear();
   }
   {
     std::lock_guard lock(resolve_mutex_);
-    for (auto& [format, pso] : resolve_psos_) Release(pso);
+    for (auto& [format, pso] : resolve_psos_) to_release.Take(pso);
     resolve_psos_.clear();
   }
   Release(prev_);
@@ -336,10 +337,11 @@ bool WindMotion::RootFor(uint64_t layout_key, const std::vector<RootParam>& layo
       static_cast<UINT>(params.size()), params.data(), 0, nullptr,
       D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT | D3D12_ROOT_SIGNATURE_FLAG_ALLOW_STREAM_OUTPUT};
   made.signature = CreateRootSignature(device_, desc);
+  DeferredReleaseList to_release;
   std::unique_lock lock(pipelines_mutex_);
   Root& stored = roots_[key];
   if (stored.signature == nullptr) stored = made;
-  else Release(made.signature);  // another thread was faster
+  else to_release.Take(made.signature);  // another thread was faster
   *root = stored;
   return root->signature != nullptr;
 }

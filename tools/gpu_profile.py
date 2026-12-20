@@ -35,6 +35,8 @@ def pass_key(label, draws):
 
 
 def category(key):
+    if key.startswith("ERDLSS RT Refl"):
+        return "ray tracing: RT Refl"
     if key.startswith("ERDLSS"):
         return "add-on: " + key[7:]
     if key.startswith("AccelerationStructureBuild"):

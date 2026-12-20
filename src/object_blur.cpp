@@ -67,14 +67,15 @@ bool ObjectBlur::Init(ID3D12Device* device) {
 }
 
 void ObjectBlur::Shutdown() {
+  DeferredReleaseList to_release;
   std::lock_guard lock(mutex_);
-  Release(pso_);
-  Release(rs_);
-  Release(camera_);
-  for (ID3D12Resource*& r : retired_) Release(r);
+  to_release.Take(pso_);
+  to_release.Take(rs_);
+  to_release.Take(camera_);
+  for (ID3D12Resource*& r : retired_) to_release.Take(r);
   retired_.clear();
-  Release(srv_heap_);
-  Release(rtv_heap_);
+  to_release.Take(srv_heap_);
+  to_release.Take(rtv_heap_);
   device_ = nullptr;
   if (status_ == "initialized") status_ = "off";
 }

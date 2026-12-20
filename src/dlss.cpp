@@ -2,6 +2,8 @@
 
 #include "dlss.hpp"
 
+#include "d3d12_util.hpp"
+
 #include <reshade.hpp>
 
 #include <nvsdk_ngx.h>
@@ -11,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace erdlss {
 namespace {
@@ -31,10 +34,11 @@ struct Mode {
   const char* name;
   const char* preset_hint;
 };
+// DLSS's supported quality modes with their nominal render / output ratios and preset hints.
+// UltraQuality is reserved/unsupported in NVIDIA NGX (fails feature creation in DLSS SR/RR),
+// so render scales between 67% and 99% map to Quality (which accepts render sizes up to 100%).
 constexpr Mode kModes[] = {
     {NVSDK_NGX_PerfQuality_Value_DLAA, 1.0f, "DLAA", NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_DLAA},
-    {NVSDK_NGX_PerfQuality_Value_UltraQuality, 0.77f, "Ultra Quality",
-     NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_UltraQuality},
     {NVSDK_NGX_PerfQuality_Value_MaxQuality, 0.667f, "Quality", NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Quality},
     {NVSDK_NGX_PerfQuality_Value_Balanced, 0.58f, "Balanced", NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Balanced},
     {NVSDK_NGX_PerfQuality_Value_MaxPerf, 0.5f, "Performance", NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Performance},
@@ -71,6 +75,64 @@ const char* DefaultPresetLetter(float scale) {
     case NVSDK_NGX_PerfQuality_Value_UltraPerformance: return "L";
     default: return "K";
   }
+}
+
+bool BuildDlssRrCameraMatrices(const float inv_proj[16], const float view_mat[12], const float cam_mat[12],
+                               const float origin_accum[3], float out_world_to_view[16], float out_view_to_clip[16]) {
+  if (inv_proj == nullptr || view_mat == nullptr || cam_mat == nullptr || out_world_to_view == nullptr ||
+      out_view_to_clip == nullptr)
+    return false;
+  for (int i = 0; i < 16; ++i)
+    if (!std::isfinite(inv_proj[i])) return false;
+  for (int i = 0; i < 12; ++i)
+    if (!std::isfinite(view_mat[i]) || !std::isfinite(cam_mat[i])) return false;
+
+  // Invert ER's column-vector inv_proj (view = inv_proj * clip) to recover P (clip = P * view).
+  double p[4][4];
+  if (!InvertProj4x4(inv_proj, p)) return false;
+  // Perspective reversed-Z check: positive x/y focal scales, w_clip = +z_view (p[3][2] == 1, p[3][3] == 0).
+  if (!(p[0][0] > 0.0 && p[1][1] > 0.0 && std::fabs(p[3][2] - 1.0) < 1e-3 && std::fabs(p[3][3]) < 1e-3)) return false;
+
+  // Remove sub-pixel TAA jitter (lives in p[0][2], p[1][2] in column-vector form); NGX expects unjittered matrices.
+  p[0][2] = 0.0;
+  p[1][2] = 0.0;
+
+  // Verify view_mat's upper-left 3x3 rotation is orthonormal and non-degenerate.
+  for (int r = 0; r < 3; ++r) {
+    const double vx = view_mat[r * 4 + 0], vy = view_mat[r * 4 + 1], vz = view_mat[r * 4 + 2];
+    const double len2 = vx * vx + vy * vy + vz * vz;
+    if (!(len2 > 0.98 && len2 < 1.02)) return false;
+  }
+
+  // Transpose column-vector P into NVIDIA row-major row-vector ViewToClip (v_clip = v_view * M).
+  for (int r = 0; r < 4; ++r)
+    for (int c = 0; c < 4; ++c) out_view_to_clip[r * 4 + c] = static_cast<float>(p[c][r]);
+
+  // Floating-origin-continuous camera position (stableCam = camPos - origin_accum) so ER's 8/16/32/256 m
+  // world snaps do not appear as camera teleports to DLSS-RR's temporal virtual reflection reprojection.
+  const double ox = origin_accum != nullptr && std::isfinite(origin_accum[0]) ? static_cast<double>(origin_accum[0]) : 0.0;
+  const double oy = origin_accum != nullptr && std::isfinite(origin_accum[1]) ? static_cast<double>(origin_accum[1]) : 0.0;
+  const double oz = origin_accum != nullptr && std::isfinite(origin_accum[2]) ? static_cast<double>(origin_accum[2]) : 0.0;
+  const double cx = static_cast<double>(cam_mat[3]) - ox;
+  const double cy = static_cast<double>(cam_mat[7]) - oy;
+  const double cz = static_cast<double>(cam_mat[11]) - oz;
+
+  // Row-major row-vector WorldToView (v_view = [P_stable, 1] * M): upper 3x3 = R_view^T, row 3 = -R_view * stableCam.
+  for (int r = 0; r < 3; ++r) {
+    for (int c = 0; c < 3; ++c) out_world_to_view[r * 4 + c] = view_mat[c * 4 + r];
+    out_world_to_view[r * 4 + 3] = 0.0f;
+  }
+  for (int c = 0; c < 3; ++c) {
+    out_world_to_view[12 + c] =
+        static_cast<float>(-(cx * static_cast<double>(view_mat[c * 4 + 0]) +
+                             cy * static_cast<double>(view_mat[c * 4 + 1]) +
+                             cz * static_cast<double>(view_mat[c * 4 + 2])));
+  }
+  out_world_to_view[15] = 1.0f;
+
+  for (int i = 0; i < 16; ++i)
+    if (!std::isfinite(out_world_to_view[i]) || !std::isfinite(out_view_to_clip[i])) return false;
+  return true;
 }
 
 bool Dlss::Init(ID3D12Device* device, const std::wstring& dll_dir, const std::wstring& log_dir) {
@@ -142,7 +204,6 @@ bool Dlss::Create(ID3D12GraphicsCommandList* cmd, uint32_t width, uint32_t heigh
   // Ray Reconstruction's presets (0 default, 4 D, 5 E, 6 F) have their own hints.
   static const char* const kRrHints[] = {
       NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_DLAA,
-      NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_UltraQuality,
       NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_Quality,
       NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_Balanced,
       NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_Performance,
@@ -243,6 +304,13 @@ bool Dlss::Evaluate(ID3D12GraphicsCommandList* cmd, const DlssInputs& in) {
     eval.pInSpecularAlbedo = in.specular_albedo;
     eval.pInNormals = in.normal_roughness;
     eval.pInRoughness = in.normal_roughness;  // packed: read from the normals' alpha
+    eval.pInSpecularHitDistance = in.specular_hit_distance;
+    if (in.has_camera_matrices) {
+      std::memcpy(world_to_view_, in.world_to_view, sizeof(world_to_view_));
+      std::memcpy(view_to_clip_, in.view_to_clip, sizeof(view_to_clip_));
+      eval.pInWorldToViewMatrix = world_to_view_;
+      eval.pInViewToClipMatrix = view_to_clip_;
+    }
     eval.InJitterOffsetX = in.jitter_x;
     eval.InJitterOffsetY = in.jitter_y;
     eval.InRenderSubrectDimensions = {in.width, in.height};

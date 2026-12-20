@@ -7,6 +7,37 @@
 // NVIDIA's defaults. Drawn with the light pass's viewport (the render size).
 // SPDX-License-Identifier: MIT
 
+#ifdef RR_SKY_ALBEDO
+
+// Patches sky pixels (reversed-Z depth <= 1e-6) in DLSS-RR's diffuse albedo guide right before DLSS-RR runs,
+// baking the exposed, Reinhard-tonemapped sky color (stars, moon, clouds) into diffuse_albedo so the neural
+// denoiser recognizes stars and fine sky detail instead of scrubbing them as 1-spp fireflies.
+Texture2D<float4> g_skyColor : register(t0);
+Texture2D<float> g_skyDepth : register(t1);
+RWTexture2D<float4> g_outDiffuseAlbedo : register(u0);
+
+cbuffer SkyAlbedoConstants : register(b0) {
+  uint2 g_skySize;
+  float g_skyExposure;
+  float g_skyPad;
+};
+
+[numthreads(8, 8, 1)]
+void CSSkyAlbedo(uint3 tid : SV_DispatchThreadID) {
+  if (tid.x >= g_skySize.x || tid.y >= g_skySize.y) return;
+  const float depth = g_skyDepth.Load(int3(tid.xy, 0));
+  if (depth > 1e-6f) return;
+  const float3 raw = g_skyColor.Load(int3(tid.xy, 0)).rgb;
+  const bool ok = all(isfinite(raw));
+  const float3 exposed = ok ? max(raw, 0.0f) * g_skyExposure : float3(1.0f, 1.0f, 1.0f);
+  const float3 tm = exposed / (1.0f + exposed);
+  g_outDiffuseAlbedo[tid.xy] = float4(max(tm, 0.02f), 1.0f);
+}
+
+#else
+
+#include "rt_material.hlsli"
+
 Texture2D<float4> g_gbuffer0 : register(t0);
 Texture2D<float4> g_gbuffer1 : register(t1);
 Texture2D<float4> g_gbuffer2 : register(t2);
@@ -15,7 +46,6 @@ Texture2D<float> g_depth : register(t3);
 cbuffer Constants : register(b0) {
   float4 g_inv_proj[4];  // rows: view position = (dot(row_i, (ndc, depth, 1)))_i, divided by w
   float4 g_camera[3];    // rows: world direction = dot(row_i.xyz, view direction)
-  float2 g_size;         // viewport (render) size
   float2 g_inv_size;
 };
 
@@ -58,17 +88,19 @@ Guides PSMain(float4 position : SV_Position) {
   const float3 n = normalize(g_gbuffer0.Load(int3(p, 0)).xyz * 2.0f - 1.0f);
   const float4 g1 = g_gbuffer1.Load(int3(p, 0));
   const float3 base = g_gbuffer2.Load(int3(p, 0)).rgb;
-  const float metalness = saturate(g1.x);
-  const float roughness = 1.0f - 0.95f * sqrt(saturate(g1.y));
+  const RtMaterial material = DecodeRtMaterial(base, g1.xy);
+  const float roughness = material.roughness;
   const float2 ndc = float2(position.x * g_inv_size.x * 2.0f - 1.0f, 1.0f - position.y * g_inv_size.y * 2.0f);
   const float4 h = float4(ndc, depth, 1.0f);
   const float4 view = float4(dot(g_inv_proj[0], h), dot(g_inv_proj[1], h), dot(g_inv_proj[2], h), dot(g_inv_proj[3], h));
   const float3 v = view.xyz / view.w;
   const float3 toward_camera =
       -normalize(float3(dot(g_camera[0].xyz, v), dot(g_camera[1].xyz, v), dot(g_camera[2].xyz, v)));
-  const float3 f0 = lerp(0.04f, base, metalness);
+  const float3 f0 = RtF0(material);
   o.normal_roughness = float4(n, roughness);
-  o.diffuse_albedo = float4(base * (1.0f - metalness), 1.0f);
+  o.diffuse_albedo = float4(RtDiffuse(material), 1.0f);
   o.specular_albedo = float4(EnvBRDFApprox2(f0, roughness * roughness, dot(n, toward_camera)), 1.0f);
   return o;
 }
+
+#endif

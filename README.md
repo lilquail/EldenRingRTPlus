@@ -1,270 +1,149 @@
-# Elden Ring DLSS
+# Elden Ring RT+ (`RT+ Preview 1`)
 
-A [ReShade](https://reshade.me) 6.8 add-on that replaces ELDEN RING's temporal anti-aliasing with NVIDIA DLSS on
-Direct3D 12: DLAA at native resolution, or upscaling from a lower render resolution through the engine's own
-(console) dynamic resolution, plus several fixes the game needs before DLSS looks right. It also makes the game's
-ray tracing cheaper, and replaces its ray tracing denoisers with DLSS Ray Reconstruction, fed by the add-on's own
-rays.
+**Vanilla+ DXR 1.1 Ray Tracing & NVIDIA DLSS for ELDEN RING**. A fork of [Elden Ring DLSS](https://github.com/masonpetrosky/EldenRingDLSS) by Mason Petrosky (based on upstream `0.4.1`).
 
-This is a personal research project, developed and tested on one machine (RTX 5070 Ti, 4K HDR, ELDEN RING App Ver.
-1.17.2 (`eldenring.exe` file version 2.7.2.0; developed on 1.17.1), ReShade 6.8, [me3](https://github.com/garyttierney/me3) 0.13). It is
-published so that the reverse engineering and the lessons in `docs/` do not have to be repeated, and so that others
-can play with it: a ready-to-use zip is on the [Releases](https://github.com/masonpetrosky/EldenRingDLSS/releases)
-page. Use it at your own risk and offline only (me3 runs the game without Easy Anti-Cheat and keeps it off the
-matchmaking servers; do not take it online).
+This mod is hopefully an improvement of Elden Ring's RT that adds new and cool effects whilst being more performant than vanilla! Waow!!!
+Works as a ReShade add-on and comes with 3 quality presets.
 
-![Game TAA, DLAA and DLSS at 50% render scale: 1:1 crops of grass, a wall and armor from 4K screenshots](docs/images/comparison.jpg)
+> **"Mandatory offline only disclaimer":** Run ELDEN RING without Easy Anti-Cheat (for example through [me3](https://github.com/garyttierney/me3)).
+>
+> **Note:** This project is provided **as-is** and is **not actively maintained**. Feel free to fork it or build on top of it!
 
-1:1 crops from 4K screenshots of the same view, taken seconds apart (HDR, tonemapped for the web; the grass sways
-between shots). The game's TAA sharpens its output, which reads as crisper in a still but is pixel noise that crawls
-in motion; DLSS drops that noise, and detail of 4 px and coarser is the same. `GameSharpening=1` puts the game's
-sharpening back on top of DLSS if you prefer that look.
-
-Frame rates with 0.2.0's release settings (RTX 5070 Ti, 3840x2160, HDR, Maximum settings, frame cap removed; 5 s
-each with PresentMon; motion vectors for grass, bushes and characters, trees off; the trees, on by default since
-0.4.0, add about 0.5 ms in a forest):
-
-| Ray tracing Maximum, one spot at sunset | Render size | Average fps | 1% low | GPU time per frame |
-| --- | --- | --- | --- | --- |
-| Unmodified game (its TAA and ray tracing) | 3840x2160 | 40.2 | 38.1 | 24.8 ms |
-| Game TAA + the add-on (cheaper ray tracing, motion vectors) | 3840x2160 | 47.0 | 44.4 | 21.2 ms |
-| DLAA | 3840x2160 | 44.2 | 42.0 | 22.6 ms |
-| DLSS Quality (67%) | 2572x1448 | 58.8 | 55.0 | 17.0 ms |
-| DLSS Performance (50%) | 1920x1080 | 65.5 | 60.8 | 15.2 ms |
-| DLSS Performance + Ray Reconstruction | 1920x1080 | 60.6 | 56.8 | 16.5 ms |
-
-| Ray tracing off, another spot in daylight | Render size | Average fps | 1% low | GPU time per frame |
-| --- | --- | --- | --- | --- |
-| Unmodified game (its TAA) | 3840x2160 | 110.5 | 92.1 | 9.0 ms |
-| Game TAA + the add-on (motion vectors) | 3840x2160 | 98.2 | 87.4 | 10.1 ms |
-| DLAA | 3840x2160 | 85.3 | 78.3 | 11.7 ms |
-| DLSS Quality (67%) | 2572x1448 | 103.7 | 84.3 | 9.6 ms |
-| DLSS Performance (50%) | 1920x1080 | 107.7 | 97.3 | 9.2 ms |
-
-"Unmodified game" is the game's TAA with every part of the add-on switched off (remote `rtdist 0`, `rtrefit 1`, no
-motion vectors; `tools/ab_capture.ps1 -Round vanilla`); the other rows are `-Round showcase` (`tools/frames.py`
-summarizes the logs). With ray tracing off a 4K frame is already cheap on this card, and the DLSS model plus the
-motion vectors cost about what the lower render size saves. The motion vectors cost about 0.5-0.7 ms for grass and
-bushes and 0.3-0.4 ms for characters at 4K and 50% (`-Round mvcost`), and about 0.5 ms for trees in a forest
-(`-Round treebatch`). Presets at 50% with ray tracing on (another spot): E 78.1 fps, K 73.3, M 70.5, L 67.6.
+---
 
 ## Features
 
-- **DLSS at the TAA**, before tonemapping, with HDR input and the game's exposure (NVIDIA's recommended placement).
-  Presets selectable (K, M, L, J, and E, the older CNN model at about half of K's cost). F9 toggles between DLSS and
-  the game's TAA.
-- **Upscaling** through the engine's dynamic resolution scale (`RenderScale`, e.g. 0.50 = Performance, 0.58 =
-  Balanced, 0.67 = Quality). Everything after the TAA was queued by the engine at the render size; the add-on
-  corrects those passes per draw (viewports, scissors, resolution constants), stretches the render-size inputs they
-  read, and decides at submission time (with GPU predicates) for command lists that land on either side of the TAA.
-- **Correct jitter**: a longer jitter cycle while upscaling (the game cycles 8 positions), taken from the TAA
-  filter's own counter (the scene constants are sometimes a frame stale, which presets M and L show as judder).
-- **Water reflections at the native size while upscaling** (`WaterReflections=1`, also in the overlay): the game
-  traces the water's screen-space reflections at half the render size, so at 50% they had a quarter of the native
-  detail and sparkled. The add-on runs the reflection chain in larger textures of its own, so the water reflects at
-  the size the game uses at 100%: about 0.2 ms and 170 MB of video memory at 4K and 50%.
-- **Motion vectors for wind-animated vegetation** (grass, bushes, SpeedTree trees), which the game does not write and
-  DLSS therefore smears: a port of the game's grass wind shader and a stream-output replay of the tree shaders. The
-  trees cost about 0.5 ms more in a forest at 4K and 50% (`WindTrees=0` or the overlay leaves them out).
-- **Motion vectors for enemies, NPCs and animals**: the game only draws velocity for the player's character. The
-  add-on replays the other skinned characters' draws (in the G-buffer, and after the lighting for ghosts and other
-  see-through characters) with last frame's bones, matched per mesh part.
-- **Object-only motion blur** (optional): with the game's Motion Blur on, enemies, animals and swings blur, camera
-  turns do not.
-- **NVIDIA Reflex** (experimental): the driver's low-latency mode, with the sleep injected at the present.
-- **DLSS Frame Generation** (experimental, `FrameGeneration`, also in the overlay): DLSS-G through NVIDIA Streamline
-  shows generated frames between the game's own, made from the game's depth and camera, the add-on's motion vectors
-  and the frame without its HUD (taken at the game's final UI composite), so the HUD stays sharp. 2x on RTX 40 cards,
-  up to 6x or dynamic on RTX 50 cards; Streamline's Reflex runs with it. At a castle courtyard in 4K at 50% with Ray
-  Reconstruction on an RTX 5070 Ti: 70 fps off, 120 at 2x, 168 at 3x, 208 at 4x, evenly paced.
-- **Cheaper ray tracing**: the game re-animates and refits ~200 bottom-level acceleration structures every frame;
-  the add-on refits vegetation by distance (near every frame, far every 2nd/4th frame) and characters every frame,
-  which halved the ray tracing cost on Maximum in testing.
-- **DLSS Ray Reconstruction** (overlay checkbox, `RayReconstruction=1`) while the game's ray tracing is on: it
-  replaces the game's denoisers, which blur the sun shadows of grass and leaves and ghost under trees. The add-on
-  draws RR's guide buffers (world normals, roughness, diffuse and specular albedo) from the game's G-buffer and
-  passes the ray traced signals in raw. See [Ray tracing](#ray-tracing).
-- **Its own rays under Ray Reconstruction** (`RtShadowRayGen=4`, the default): a ray generation shader added to the
-  game's ray tracing pipeline traces ambient occlusion and the sun shadows with one ray each per pixel at the render
-  size, with temporal blue noise (even over neighboring pixels and over frames). The game traces AO at a quarter of the pixels, and its random numbers form a wave pattern
-  that its denoisers hid and RR showed in distant grass.
-- Removes the game's chromatic aberration (optional), texture LOD bias for the upscale, fixes for the heat
-  distortion, sparks and grace flames at reduced render sizes.
+### New in Elden Ring RT+ (Vanilla+ DXR 1.1 Ray Tracing)
+Requires ELDEN RING's in-game **Ray Tracing Quality** enabled in Graphics Settings (DLSS and all non-RT features continue working cleanly when Game RT is off).
 
-## Ray tracing
+- **Enhanced Ambient Occlusion:** Full-resolution AO instead of the half-res AO that Vanilla ER has — still the same speed or faster! Has alpha-tested foliage support which basically means it lets light through leaves so bushes don't get unnaturally dark! Automatically skips the game's built-in half-res RTAO pass and denoiser while active.
+- **Better Sun & Sun Shadows:** Soft (or hard!) shadows controlled by a degrees slider. `0.53°` is the default (the real angular width of the sun, giving natural soft shadows), or if you put it to `0.00°` you get razor-sharp shadows! The new sun also has better specular details and a lot better performance than vanilla shadows (automatically skipping the game's built-in sun shadow pass). You can also remove the artificial shadow fill that makes characters look illuminated at all times.
+- **Local Light Shadows:** RT Shadows for torches, lanterns, braziers, and spell lights. Also replaces the pixelated lighting that the grace in the Roundtable Hold has and similar light sources! Yay!
+- **Hybrid Glossy Reflections (Opaque):** Cool new reflections that remove the silly "sheen" that a lot of textures have! Makes wet stone, armor, metal, and marble look a lot more like they're part of the scene! They aren't mirror reflections though, so it doesn't make water reflect your character and stuff sadly...
+- **Foliage Translucency:** Makes grass and leaves let light through! Works for the RT Sun and RT Local Lights.
+- **Various Improvements & Engine Optimizations:**
+  - More geometry in the RT scene which makes distant structures cast shadows! Vanilla has a cutoff at 110 m and this adds stuff beyond that, plus extra stuff like bones on the ground, and lets off-screen geometry cast shadows too!
+  - Extended tree shadow range! Gives trees shadows beyond the vanilla limit! Pretty CPU intensive because of ER's animations, so there is a slider to change the distance where trees stop being animated.
+  - Biggest performance optimization in forests is the batched animated BLAS refits! Saves a looooot of performance because it lets the GPU animate the RT geometry in batches!
+  - Includes an engine parallel job-list CPU optimization (`OptimizeEngineJobList`) to cut down CPU overhead.
 
-ELDEN RING ray traces sun shadows and ambient occlusion (Ray Tracing Quality in the graphics settings). The add-on
-changes three things:
+### DLSS (from Mason Petrosky's Elden Ring DLSS)
+- **DLSS / DLAA & Upscaling:** Replaces TAA with DLSS!
+- **DLSS Ray Reconstruction:** DLSS-RR to denoise the RT effects together. Pretty expensive performance-wise, but worth it I think!
+- **DLSS Frame Generation & NVIDIA Reflex:** Frame generation and Reflex!
+- **Vegetation & Character Motion Vectors + Native Water SSR:** Generates missing motion vectors for swaying grass, trees, enemies, and NPCs so DLSS stays sharp in motion, and keeps water reflections at native detail while upscaling.
+- **Image Quality Controls:** Lets you toggle chromatic aberration in-game and object-only motion blur! :D
 
-- **Cheaper acceleration structures**: the game re-animates and refits about 200 bottom-level structures every
-  frame. The add-on refits distant vegetation every 2nd or 4th frame, which with the game's TAA took the frame on
-  Maximum from 24.8 to 21.2 ms, the motion vectors' cost included (the first two rows of the table above).
-- **DLSS Ray Reconstruction** replaces the game's shadow and AO denoisers (a temporal filter with about 10 frames of
-  history, then two à-trous blurs at half size). It keeps the shadows of grass blades and leaves sharp and ghosts
-  less under trees. Tick "Ray Reconstruction" in the overlay; it runs while the game's ray tracing is on.
-- **The add-on's own rays** under Ray Reconstruction: one AO ray and one sun shadow ray per pixel at the render size
-  with temporal blue noise. On Maximum the game traces 4 AO rays per pixel at half size and 2 shadow rays per pixel; the same
-  number of AO rays spread over every pixel gives per-pixel contact shadows, and one shadow ray saved 1.4 ms with no
-  visible difference.
+---
 
-Ray Reconstruction itself takes about 4.0 ms at a 50% render scale, 6.3 ms at 67% and 12.4 ms at 100% (DLAA) at 4K
-on an RTX 5070 Ti, partly paid back by the denoisers and rays it replaces, so pair it with upscaling.
-[`docs/raytracing.md`](docs/raytracing.md) has the details and measurements.
+## Presets
+
+Press **F8** or use **Ray Tracing -> Enable RT+** in the ReShade add-on menu to compare your preset with the game's own ray tracing. Press again to restore your settings.
+
+With RT+ off, the game handles lighting, denoising, geometry range and BLAS updates. DLSS, Ray Reconstruction, Frame Generation, render scale and the CPU job optimization keep their current settings. The add-on stays loaded and existing static BLASes can remain in memory. For comparisons, hold the camera still and allow a few seconds after each switch for geometry and frame times to settle. The live GPU profiler starts a fresh average at each switch.
+
+| Setting | Performance | Balanced *(default)* | Quality |
+| --- | --- | --- | --- |
+| Enhanced Ambient Occlusion | On (`6 m`, `100%`) | On (`6 m`, `100%`) | On (`6 m`, `100%`) |
+| Sun Shadows | On (`0.53°`, `All`) | On (`0.53°`, `All`) | On (`0.53°`, `All`) |
+| Local Light Shadows | Off | On (`1 ray/px`) | On (`2 rays/px`) |
+| Hybrid Glossy Reflections (Opaque) | Off | On (`0.65` rough, `200 m`) | On (`0.85` rough, `400 m`) |
+| Foliage & Cloth Translucency | Off | On | On |
+| Expanded World Geometry | `250 m` (props) | `1000 m` (props + cliffs) | `All` (props + cliffs) |
+| Tree Shadow Range / Wind Freeze | `120 m` / `50 m` | `180 m` / `60 m` | `250 m` / `80 m` |
+| Distant Foliage Refit Throttle | Every 2 frames (`20–50 m`) | Every frame | Every frame |
+
+---
 
 ## Requirements
 
-- Windows 10/11, an NVIDIA RTX GPU and a current driver. Frame generation needs an RTX 40 or 50 series GPU and
-  hardware-accelerated GPU scheduling (Windows graphics settings).
-- ELDEN RING (Steam), App Ver. 1.17.2 or 1.17.1 (shown on the title screen). Code patterns and offsets are version
-  specific (see Limitations).
-- ReShade 6.8 **with full add-on support**.
-- A way to load ReShade into the game without Easy Anti-Cheat. The scripts here use me3 profiles.
-- To build: Visual Studio 2022 or later (MSVC, C++20), CMake, Ninja, the Windows SDK (`fxc`, `dxc`), PowerShell 7,
-  and the [NVIDIA DLSS SDK](https://github.com/NVIDIA/DLSS) (fetched by a script; not part of this repository).
+- Windows 10/11, an NVIDIA RTX GPU with DXR 1.1 and SM 6.6+ support. Frame Generation requires RTX 40/50 and Hardware-Accelerated GPU Scheduling.
+- ELDEN RING (Steam), App Ver. `1.17.2` or `1.17.1` (`eldenring.exe` `2.7.2.0` or `2.7.1.0`).
+- [ReShade](https://reshade.me) 6.8 or newer **with full add-on support**.
+- [me3 (ModEngine3)](https://github.com/garyttierney/me3) or another offline loader without Easy Anti-Cheat.
+- To build from source: Visual Studio 2022+ (MSVC x64, C++20), CMake, Ninja, Windows SDK (`fxc`, `dxc`), and PowerShell 7.
 
-## Building
-
-```
-pwsh tools/fetch_dlss_sdk.ps1     # DLSS SDK headers, static library and DLLs into third_party/dlss (NVIDIA license)
-pwsh tools/fetch_streamline.ps1   # Streamline headers and signed DLLs into third_party/streamline (frame generation)
-pwsh build.ps1                    # configures and builds build/EldenRingDLSS.addon64
-pwsh build.ps1 -Tests             # also builds and runs standalone state/transition regression checks
-```
-
-The SDK fetch uses pinned NVIDIA downloads and does not require GitHub CLI or a GitHub login. To run the additional
-NGX, NPC and tree wind checks on an RTX GPU after building with `-Tests`:
-
-```
-build/erdlss_regressions.exe --gpu third_party/dlss/bin/rel
-build/erdlss_regressions.exe --npc     # NPC previous poses on the GPU: 16 characters, shuffled draws and bone pool
-build/erdlss_regressions.exe --trees   # tree wind patches: 24 trees regrouped every frame, before their lists and inline
-```
-
-After a game update, this checks the version-specific lookups (see Limitations) against the game's executable
-without starting it:
-
-```
-build/erdlss_regressions.exe --exe "C:/Program Files (x86)/Steam/steamapps/common/ELDEN RING/Game/eldenring.exe"
-```
-
-These checks run outside the game. They cover state transitions and native feature creation; visual results and
-frame-time changes still need in-game testing.
+---
 
 ## Installing
 
-Download `EldenRingDLSS-<version>.zip` from [Releases](https://github.com/masonpetrosky/EldenRingDLSS/releases) and
-follow its `INSTALL.txt`. In short: take `ReShade64.dll` from the installer of ReShade 6.8 or newer with full add-on
-support (the installer opens as a zip archive in 7-Zip), put it into the zip's `EldenRingDLSS` folder as
-`ReShade64.asi`, and double-click `EldenRingDLSS.me3` to start the game through me3. F9 toggles DLSS, the ReShade
-overlay (Home) has the settings. Nothing is written to the game folder. What changed between versions:
-[`CHANGELOG.md`](CHANGELOG.md).
+1. Download `EldenRingRTPlus-Preview1.zip` and extract it (e.g., into `%LOCALAPPDATA%\garyttierney\me3\config\profiles`). It uses its own `EldenRingRTPlus/` folder and `EldenRingRTPlus.me3` profile so it will not overwrite an existing `EldenRingDLSS` install.
+2. Extract `ReShade64.dll` from the ReShade 6.8+ **full add-on support** installer (open the `.exe` with 7-Zip), place it inside the `EldenRingRTPlus` folder, and rename it to `ReShade64.asi`.
+3. Launch offline via `EldenRingRTPlus.me3` (do not load both upstream `EldenRingDLSS` and `EldenRingRTPlus` in the same profile).
+4. Press **Home** in game -> **Add-ons** -> **Elden Ring RT+** to adjust settings, or **F9** to toggle DLSS.
 
-### From a build
+See [`package/INSTALL.txt`](package/INSTALL.txt) for full install, troubleshooting, and uninstall instructions, and [`CHANGELOG.md`](CHANGELOG.md) for release history.
 
-`tools/package.ps1` packs the release zip from a build (`dist\`). For development,
-`tools/deploy.ps1 -Target main` copies ReShade, the add-on and NVIDIA's release DLSS DLL(s) into an me3 natives folder
-and adds it to the `eldenring-default` profile; `-Target dev` makes a separate `eldenring-dlss-dev` profile with
-NVIDIA's developer DLLs (watermark, extra logging). Pass `-ReShadeDll <path>` with your ReShade 6.8 add-on DLL.
-Without me3, put `ReShade64.dll` (renamed as your loader needs), `EldenRingDLSS.addon64`, `nvngx_dlss.dll` (and
-`nvngx_dlssd.dll` for Ray Reconstruction) in the folder your loader uses as ReShade's base path.
+---
 
-The game must be closed while installing (the add-on file is locked while it runs).
+## Building & Testing
 
-## Settings
+```powershell
+pwsh tools/fetch_dlss_sdk.ps1      # NVIDIA DLSS SDK headers, static lib, and DLLs (third_party/dlss)
+pwsh tools/fetch_nvapi.ps1         # NVIDIA NVAPI for standalone Reflex (third_party/nvapi)
+pwsh tools/fetch_streamline.ps1    # NVIDIA Streamline for Frame Generation (third_party/streamline)
+pwsh build.ps1 -Tests              # builds EldenRingDLSS.addon64 + erdlss_regressions.exe and runs CPU checks
+.\build\erdlss_regressions.exe --rt  # runs D3D12 debug-layer + DXR 1.1 GPU regression suite
+pwsh tools/package.ps1             # creates dist\EldenRingRTPlus-Preview1.zip
+```
 
-`EldenRingDLSS.ini` next to the add-on (most are also in the ReShade overlay). The defaults below are the add-on's; the
-release zip's ini (`package/EldenRingDLSS.ini`) starts with `Enabled=1`, `WindMotion=1` and `NpcMotion=1` and
-documents each key.
+> Always close `eldenring.exe` before building or deploying (the add-on binary is locked while the game runs).
 
-| Key | Default | Meaning |
+---
+
+## Settings (`EldenRingDLSS.ini`)
+
+All player-facing settings are editable live in the ReShade overlay and saved to `EldenRingDLSS.ini`. Shipped Balanced defaults live in [`package/EldenRingDLSS.ini`](package/EldenRingDLSS.ini):
+
+| Key | Packaged Default | Meaning |
 | --- | --- | --- |
-| `Enabled` | 0 | DLSS on (1) or the game's TAA (0). F9 toggles it and saves it. |
-| `Preset` | 0 | DLSS preset: 0 = NVIDIA's default for the mode, 5 = E, 10 = J, 11 = K, 12 = L, 13 = M. |
-| `RenderScale` | 1.0 | Render size per axis; below 1 DLSS upscales (0.50, 0.58, 0.67, 0.77). |
-| `GameExposure` | 1 | Give DLSS the game's exposure instead of DLSS's auto-exposure. |
-| `GameSharpening` | 0 | Run the game's TAA sharpening on the DLSS output (`SharpenStrength`). |
-| `MipBias` | -1.0 | Texture LOD bias for DLAA; log2(RenderScale) is added when upscaling. Needs a restart. |
-| `ChromaticAberration` | 1 | Keep the game's chromatic aberration (0 removes it). |
-| `WindMotion` | 0 | Motion vectors for wind-animated vegetation. |
-| `WindMode` | 1 | 1 = ported grass shader plus tree replay; 0 = stream output for everything. |
-| `WindTrees` | 1 | Include SpeedTree trees and shrubs, about 0.5 ms in a forest at 4K and 50% (`WindTreeCapacity`: millions of vertices per frame). |
-| `NpcMotion` | 0 | Motion vectors for enemies, NPCs and animals. |
-| `ObjectBlur` | 0 | With the game's Motion Blur on, blur only moving objects, not camera turns. |
-| `Reflex` | 0 | NVIDIA Reflex low-latency mode (experimental). |
-| `FrameGeneration` | 0 | DLSS Frame Generation (experimental): 0 off, 2 to 6 frames shown per rendered frame (3 and up on RTX 50), -1 dynamic. Switching it on from 0 takes a restart. |
-| `RayReconstruction` | 0 | DLSS Ray Reconstruction while the game's ray tracing is on (overlay checkbox). |
-| `RtShadowRayGen` | 4 | Under Ray Reconstruction: 4 = the add-on's own AO and sun shadow rays (temporal blue noise), 3 = the same with blue noise that does not spread over frames, 0 = the game's rays (1 and 2 are development options). |
-| `ToggleKey` | 120 | Virtual key code for the DLSS toggle (120 = F9; ignored while Alt, Ctrl or Shift is held). |
+| `Enabled` | `1` | DLSS on (`1`) or game TAA (`0`). `F9` toggles and saves. |
+| `Preset` / `RrPreset` | `0` / `0` | DLSS SR preset (`0` default, `5` E, `10` J, `11` K, `12` L, `13` M) and RR preset (`0` F/RR2, `4` D, `5` E, `6` F). |
+| `RenderScale` | `1.00` | Render resolution scale per axis (`0.33`–`1.00`; `1.00` = DLAA, `0.67` Quality, `0.58` Balanced, `0.50` Performance). |
+| `RayReconstruction` | `1` | DLSS Ray Reconstruction while Game RT is active. |
+| `GameSharpening` / `SharpenStrength` | `0` / `0.25` | Apply game TAA sharpening on top of DLSS (`0.00`–`0.50`). |
+| `FrameGeneration` / `Reflex` | `0` / `0` | DLSS Frame Generation (`0`, `2`–`6`, `-1` dynamic; restart to enable) and NVIDIA Reflex. |
+| `WindMotion` / `WindTrees` / `NpcMotion` | `1` / `1` / `1` | Motion vectors for grass/bushes, SpeedTree trees, and enemies/NPCs/animals. |
+| `WaterReflections` / `ChromaticAberration` / `ObjectBlur` | `1` / `1` / `0` | Native-resolution water SSR, game chromatic aberration, and object-only motion blur. |
+| `RtAo` / `RtAoRadius` / `RtAoStrength` | `1` / `6.00` / `1.00` | Full-res first-hit binary RTAO (`1`–`30 m` base radius, scales to `150 m` on far landmarks; automatically skips ER's half-res RTAO + denoiser). |
+| `RtSun` / `RtSunVisMode` / `RtSunAngularDeg` / `RtSunMaxDist` / `RtSunDropFakeFill` | `1` / `2` / `0.53` / `0.00` / `1` | Physical soft sun shadows (`RtSunMaxDist=0` = unlimited `All`; automatically skips ER's sun shadow pass + denoiser while tracing). |
+| `RtLocal` / `RtLocalRays` | `1` / `1` | RT local light shadows (`1` or `2` rays/px). |
+| `RtRefl` / `RtReflBlend` / `RtReflMaxRoughness` / `RtReflMaxDist` / `RtReflScreenHistory` / `RtReflSurfaceCache` | `1` / `1.00` / `0.65` / `200.00` / `1` / `1` | Hybrid glossy reflections on opaque surfaces. |
+| `RtTransmittance` | `1` | Backlit sun & local-light transmittance on foliage, grass, and cloth. |
+| `RtAddStaticProps` / `RtStaticPropsRange` / `RtPropsIncludeTerrain` / `RtPropsKeepOffscreen` / `RtPropsMergeChunks` | `1` / `1000.00` / `1` / `1` / `1` | Expanded static world geometry (`RtStaticPropsRange=0` = unlimited `All`). |
+| `RtActivateRange` / `RtBakeTreesDist` | `180.00` / `60.00` | Extended tree shadow range (`0`–`600 m`) and distant tree wind freeze (`0`–`300 m`). |
+| `RtBlasBatchMode` / `RtBlasGroupCap` / `RtRefitEvery` / `RtDistNear` / `RtDistFar` | `3` / `128` / `1` / `0.00` / `50.00` | Batched BLAS refits and optional distant foliage refit throttling. |
+| `OptimizeEngineJobList` | `1` | Fixes an `O(N²)` CPU worker job-list bottleneck in `eldenring.exe`. |
 
-`VegetationMask`, `WindPrepass`, `WindCapacity`, `FlipJitterX/Y`, `FlipMotion` and `UseDepthCopy` are development
-options.
+---
 
-## How it works
+## Known Limitations
 
-The add-on recognizes the game's passes by the shader debug names FromSoftware ships in the bytecode (`TempAA`,
-`GXLightAcc_DDirLightShadowed1`, `GXFfx*`, ...) and works at the D3D12 level through ReShade's add-on API: it
-replaces the TAA draw with a DLSS evaluation, edits constant buffers in the upload heap before the GPU reads them,
-records extra passes with native D3D12, and watches ray tracing calls (`dispatch_rays`,
-`build_acceleration_structure`). Details, measurements and the dead ends:
+- **Game version specific:** Engine pattern hooks target Steam App Ver. `1.17.1` / `1.17.2`; future game updates may fall back safely to DLAA / vanilla behavior (logged in `ReShade.log`).
+- **Reflections:** Hybrid Glossy Reflections enhance opaque glossy surfaces using screen history + simplified off-screen geometry/cache. So not full 1:1 mirror RT reflections or ray-traced water.
+- **Frame Generation:** Not available under Wine/Proton; pauses when the game window loses focus.
+- **Exit WER report:** ELDEN RING's known benign shutdown crash report predates this add-on.
 
-- [`docs/recon.md`](docs/recon.md): the investigation log: TAA inputs, motion vectors and jitter, the wind motion
-  vectors, the engine's dynamic resolution, upscaling and every post-processing fix, with addresses for
-  `eldenring.exe` 2.7.1.0.
-- [`docs/raytracing.md`](docs/raytracing.md): how the game's ray tracing works (re-animation, refits, DXR
-  pipelines, denoisers), its cost, the refit schedule, and Ray Reconstruction (guides, raw signal, findings, next
-  steps).
-- [`docs/handoff.md`](docs/handoff.md): the current state and working notes for picking the project up.
+## Research & Developer Notes
 
-Source layout: `src/addon.cpp` (events, pass recognition, DLSS at the TAA, post-processing corrections, ray tracing
-hooks, remote control), `src/dlss.*` (NGX wrapper, SR and RR), `src/render_scale.*` (the engine's resolution scale),
-`src/taa_jitter.*` (jitter cycle and counter), `src/stretch.*`, `src/rr_guides.*`, `src/ao_upscale.*` (native passes),
-`src/wind*.*`, `src/tree_*` (vegetation motion vectors), `src/skin_motion.*` (enemy and NPC motion vectors),
-`src/frame_generation.*` (Streamline and DLSS Frame Generation), `src/descriptors.*` (descriptor tracking).
+- [`docs/recon.md`](docs/recon.md) — Engine reverse-engineering log (TAA, motion vectors, dynamic resolution, post-processing).
+- [`docs/raytracing.md`](docs/raytracing.md) — Elden Ring's native RT pipeline, BLAS refits, and Ray Reconstruction notes.
+- [`docs/mesh-lods.md`](docs/mesh-lods.md) — FLVER / RT BLAS LOD analysis.
+- Remote dev commands (`remote.txt` -> `remote.done` via `tools/remote.ps1`): see `OnReshadePresent` in [`src/addon_ui.cpp`](src/addon_ui.cpp) and `TryHandleRtRemoteCommand` in [`src/rt_remote.cpp`](src/rt_remote.cpp).
 
-## Development tools
+## Support & Bug Reports
 
-- **Remote control** (dev builds): write a command into `remote.txt` next to the add-on, the answer appears in
-  `remote.done` (`tools/remote.ps1 "<command>"`). Commands for screenshots (`capture`), motion-vector dumps (`mv`),
-  bursts of both from the first draw of an effect (`burst <frames> <pipeline name part>`, e.g. the moment a jar
-  breaks), pass logs (`passlog`), the render scale (`scale`), presets, jitter, ray tracing switches (`rtskip`, `rtrefit`,
-  `rtdist`, `rtsamples`, `rtinfo`) and Ray Reconstruction (`rr`, `rrraw`, `rrpreset`, `rrdump`); see
-  `OnReshadePresent` in `src/addon.cpp`.
-- `tools/ab_capture.ps1`: scripted comparison rounds with PresentMon frame-time logs; `tools/frames.py` turns the
-  logs into the frame-rate columns above, and `tools/compare_crops.py` makes labeled 1:1 crop sheets like the
-  comparison images.
-- `tools/mem.py`: read, search and write the running game's memory from outside.
-- `tools/rdc_*.py`: RenderDoc 1.46 scripts (run with `qrenderdoc.exe --python`) to list passes, constants, bindings,
-  ray tracing calls and readers of a resource in a capture.
-- `tools/ghidra/`: headless Ghidra queries (decompile, cross references) against an analyzed `eldenring.exe`.
-- `tools/dlss_bench/`: times DLSS SR and RR outside the game.
-- `tools/fg_smoke/`: frame generation outside the game: a window with a turning camera and a HUD box, with Streamline
-  set up exactly like the add-on's and DLSS beside it.
+This mod is provided **as-is** and is **not actively maintained**, so fixes and updates for future game patches aren't guaranteed. If you share feedback or issues on the Elden Ring RT+ release page, attaching `EldenRingRTPlus\ReShade.log`, your GPU, driver version, resolution, and settings helps others help out. **Please do not report RT+ issues to the upstream Elden Ring DLSS repository.**
 
-## Limitations
+---
 
-- Version specific: the resolution scale is found by a code pattern, and the TAA filter (for the jitter) by its
-  vtable, which the add-on looks up through the game's RTTI (`eldenring.exe` 2.7.2.0 moved it). A game update can
-  break either: the add-on then renders at full size (DLAA) or keeps the game's 8 jitter positions, and logs it.
-- Tested on one GPU, at 4K and in HDR. Some corrections depend on exact sizes (render sizes are rounded by the engine
-  to 4 or 8 pixels).
-- Ray Reconstruction at 50-67% shows more shimmer in grass than at DLAA. It comes from the upscale (it stays with the
-  game's own rays and with RR off); the add-on's own rays (`RtShadowRayGen`, on by default) remove the wave pattern
-  the game's noise made in distant grass under RR.
-- Frame generation is not available under Wine or Proton, and DLSS-G pauses while the game's window is not focused.
-- Every normal exit of the game ends in a harmless WER crash report (an allocator check at shutdown); it predates
-  this add-on.
+## Credits & Licenses
 
-## Credits and licenses
+- **Elden Ring RT+** by Leputen IV (MIT License, [`LICENSE`](LICENSE)).
+- Original project: **[Elden Ring DLSS](https://github.com/masonpetrosky/EldenRingDLSS)** by Mason Petrosky (MIT License, [`LICENSE`](LICENSE)).
+- [ReShade](https://reshade.me) add-on headers by Patrick Mours (`third_party/reshade`, BSD-3-Clause / MIT).
+- [Dear ImGui](https://github.com/ocornut/imgui) headers (`third_party/imgui`, MIT).
+- [MinHook](https://github.com/TsudaKageyu/minhook) (`third_party/minhook`, BSD-2-Clause).
+- [NVIDIA DLSS SDK](https://github.com/NVIDIA/DLSS) (NVIDIA RTX SDKs License), NVIDIA NVAPI (MIT), and NVIDIA Streamline (MIT) — fetched via `tools/fetch_*.ps1`.
 
-The add-on's own code is MIT licensed (`LICENSE`). It uses:
-
-- ReShade's add-on headers and the state/descriptor tracking examples by Patrick Mours (`third_party/reshade`,
-  BSD-3-Clause or MIT, see `third_party/reshade/LICENSE.md`).
-- Dear ImGui headers (`third_party/imgui`, MIT, see `third_party/imgui/LICENSE.txt`).
-- The NVIDIA DLSS SDK, under NVIDIA's license, fetched by `tools/fetch_dlss_sdk.ps1` and not included here.
-- NVIDIA NVAPI (MIT), fetched by `tools/fetch_nvapi.ps1` and linked statically for Reflex.
-- NVIDIA Streamline (MIT), fetched by `tools/fetch_streamline.ps1`; its signed DLLs ship next to the add-on for frame
-  generation (`nvngx_dlssg.dll` under NVIDIA's RTX SDKs license, Reflex under its own).
-
-Not affiliated with or endorsed by FromSoftware, Bandai Namco or NVIDIA. ELDEN RING is a trademark of its owners;
-DLSS is a trademark of NVIDIA.
+Not affiliated with or endorsed by FromSoftware, Bandai Namco, or NVIDIA. ELDEN RING is a trademark of its owners; NVIDIA and DLSS are trademarks of NVIDIA Corporation.

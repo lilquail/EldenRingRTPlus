@@ -31,7 +31,8 @@ class WaterSsr {
   // Sizes the textures for the engine's half-size targets (`engine_width` x `engine_height`) and the scene's share of
   // them (`share_x`, `share_y`, the screen percentages). False when the share is (nearly) whole or the textures cannot
   // be made. Call once per frame, before the other calls.
-  bool Prepare(uint32_t engine_width, uint32_t engine_height, float share_x, float share_y, uint64_t frame);
+  bool Prepare(uint32_t engine_width, uint32_t engine_height, float share_x, float share_y, uint64_t frame,
+               std::vector<IUnknown*>* out_release = nullptr);
 
   // At the engine's GXSsrConvertDepth: writes the linear depth and the depth buffer from the full-size depth `depth`
   // (R32G8X24 or R32, readable by pixel shaders, the scene in its top-left share) and clears the reflection's top mip,
@@ -83,8 +84,8 @@ class WaterSsr {
     Set set;
     uint64_t frame;
   };
-  static void Release(Set& set);
-  bool Create(uint32_t width, uint32_t height);
+  static void Release(Set& set, std::vector<IUnknown*>* out_release = nullptr);
+  bool Create(uint32_t width, uint32_t height, std::vector<IUnknown*>* out_release = nullptr);
   ID3D12Resource* Texture(uint32_t width, uint32_t height, uint16_t mips, DXGI_FORMAT format, bool depth);
 
   static constexpr uint32_t kSlots = 8;  // shader-visible ring for the depth pass's source

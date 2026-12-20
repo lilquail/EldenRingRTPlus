@@ -30,11 +30,21 @@ struct DlssInputs {
   float mv_scale_y = 1.0f;
   bool reset = false;
   float frame_time_ms = 0.0f;
-  // Ray Reconstruction only (rr_guides.hpp): world normals with roughness in alpha, diffuse and specular albedo.
+  // Ray Reconstruction only (rr_guides.hpp): world normals with roughness in alpha, diffuse and specular albedo,
+  // optional R16_FLOAT world-space specular hit distance, and unjittered row-major camera matrices (v' = v * M).
   ID3D12Resource* normal_roughness = nullptr;
   ID3D12Resource* diffuse_albedo = nullptr;
   ID3D12Resource* specular_albedo = nullptr;
+  ID3D12Resource* specular_hit_distance = nullptr;
+  bool has_camera_matrices = false;
+  float world_to_view[16] = {};
+  float view_to_clip[16] = {};
 };
+
+// Builds NVIDIA DLSS-RR row-major, row-vector (v' = v * M) unjittered camera matrices from ER's cbLightAccParam
+// (inv_proj at b0+0, view_mat at b0+64, cam_mat at b0+128) and floating-origin accumulator origin_accum.
+bool BuildDlssRrCameraMatrices(const float inv_proj[16], const float view_mat[12], const float cam_mat[12],
+                               const float origin_accum[3], float out_world_to_view[16], float out_view_to_clip[16]);
 
 // The preset NVIDIA's default picks for the quality mode a render scale maps to: "K", "M" or "L".
 const char* DefaultPresetLetter(float scale);
@@ -97,6 +107,9 @@ class Dlss {
   uint32_t min_width_ = 0, min_height_ = 0, max_width_ = 0, max_height_ = 0;
   bool hdr_ = true;
   bool auto_exposure_ = true;
+  // Persistent storage for NGX void-pointer matrix params (NGX does not deep-copy them during SetVoidPointer).
+  float world_to_view_[16] = {};
+  float view_to_clip_[16] = {};
   std::string status_ = "not initialized";
 };
 

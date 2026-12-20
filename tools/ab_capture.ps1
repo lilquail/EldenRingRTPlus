@@ -27,10 +27,8 @@
 # step and with wind off, frame times with everything on, without the merge, and with wind off.
 # -Round showcase: README comparison: DLSS at render scale 0.50 and 0.67, DLAA and the game TAA, each a screenshot and
 # a 5 s frame-time log. Start the game with RenderScale=0.50 (upscaling needs a scale below 1 at startup); ends at 0.50.
-# -Round rrshow: Ray Reconstruction for the README and the Nexus page, at render scale 0.50: DLSS super resolution with
-# the game's denoisers, Ray Reconstruction with the add-on's rays and with the game's rays, and the game's TAA at full
-# size; each a screenshot and a 5 s frame-time log, the DLSS ones also a 30-frame GPU profile. Then back to the ini's
-# RayReconstruction and RtShadowRayGen; ends at 0.50.
+# -Round rrshow compares DLSS with native denoising and Ray Reconstruction at 0.50, then full-size TAA.
+# Restores RayReconstruction from the INI and ends at 0.50.
 # -Round vanilla: the unmodified game for the README's tables: the game's TAA at full size with the add-on's motion
 # vectors, object blur and Reflex off, chromatic aberration on and the game's refit schedule (every structure every
 # frame); a screenshot and a 5 s frame-time log. Then back to the ini's settings and the default schedule; ends at
@@ -46,12 +44,10 @@
 # -Round treebatch: tree wind patches before their lists, inline, and trees off at the current spot (see the round).
 # -Round treecheck: checks the tree wind patches that run before their lists at their draws, and an A/B of both
 # placements in neighboring frames (see the round).
-# -Round rtfoliage: GPU profiles and screenshots of our rays with and without the foliage alpha test, shorter AO rays
-# and nearer opaque shadows (see the round); restores the defaults.
 param(
   [ValidateSet('sharpen', 'presets', 'ca', 'mv', 'vmask', 'vmaskpresets', 'maskcheck', 'vegstats', 'wind',
                'winddiag', 'windopt', 'windport', 'windcov', 'windcost', 'windpixel', 'windprepass', 'survey', 'treedump', 'trees', 'treecost', 'drsprobe', 'upscale',
-               'showcase', 'showcasert', 'rrshow', 'vanilla', 'mvcost', 'rtfoliage', 'water', 'perf', 'fg', 'treebatch', 'treecheck')][string]$Round = 'sharpen',
+               'showcase', 'showcasert', 'rrshow', 'vanilla', 'mvcost', 'water', 'perf', 'fg', 'treebatch', 'treecheck')][string]$Round = 'sharpen',
   [string]$Folder = "$env:LOCALAPPDATA\garyttierney\me3\config\profiles\natives\EldenRingDLSS-dev",
   [string]$PresentMon = "$env:USERPROFILE\Documents\Tools\PresentMon\2.6.0\PresentMon-2.6.0-x64.exe"
 )
@@ -274,14 +270,11 @@ if ($Round -eq 'sharpen') {
 } elseif ($Round -eq 'rrshow') {
   $ini = Get-Content (Join-Path $Folder 'EldenRingDLSS.ini') -ErrorAction SilentlyContinue
   $rr = if ($ini -match '^RayReconstruction=1') { 'on' } else { 'off' }
-  $rtgen = ($ini | Where-Object { $_ -match '^RtShadowRayGen=' }) -replace '^RtShadowRayGen=', ''
-  if (-not $rtgen) { $rtgen = '3' }
-  Send 'dlss on'; Send 'scale 0.5' 5.0; Send 'scale'; Send 'rtgen 3'; Send 'rr off' 4.0; Send 'rr'
+  Send 'dlss on'; Send 'scale 0.5' 5.0; Send 'scale'; Send 'rr off' 4.0; Send 'rr'
   Send 'capture rr_sr'; LogFrames 'rr_sr'; Send 'gpuprofile 30 rr_sr'
-  Send 'rr on' 6.0; Send 'rr'; Send 'rtgen'
+  Send 'rr on' 6.0; Send 'rr'
   Send 'capture rr_rr'; LogFrames 'rr_rr'; Send 'gpuprofile 30 rr_rr'
-  Send 'rtgen 0' 4.0; Send 'capture rr_gamerays'; LogFrames 'rr_gamerays'; Send 'gpuprofile 30 rr_gamerays'
-  Send "rtgen $rtgen"; Send "rr $rr"
+  Send "rr $rr"
   Send 'scale 1' 5.0; Send 'dlss off' 2.0; Send 'capture rr_taa'; LogFrames 'rr_taa'
   Send 'dlss on'; Send 'scale 0.5' 5.0; Send 'scale'
 } elseif ($Round -eq 'vanilla') {
@@ -308,8 +301,6 @@ if ($Round -eq 'sharpen') {
   $state = [ordered]@{ rr = IniSwitch 'RayReconstruction'; ssr = IniSwitch 'WaterReflections'
     windtrees = IniSwitch 'WindTrees'; wind = IniSwitch 'WindMotion'; npc = IniSwitch 'NpcMotion'
     objblur = IniSwitch 'ObjectBlur'; reflex = IniSwitch 'Reflex' }
-  $rtgen = ($ini | Where-Object { $_ -match '^RtShadowRayGen=' }) -replace '^RtShadowRayGen=', ''
-  if (-not $rtgen) { $rtgen = '4' }
   $scale = ($ini | Where-Object { $_ -match '^RenderScale=' }) -replace '^RenderScale=', ''
   if (-not $scale) { $scale = '0.5' }
   # Rendered frames only: frame generation off meanwhile.
@@ -318,7 +309,6 @@ if ($Round -eq 'sharpen') {
   Send 'dlss on' 3.0; Send 'rr'; Send 'scale'; LogFrames 'perf_base'; Send 'gpuprofile 60 perf_base' 3.0
   Send 'reflex'
   if ($state.rr -eq 'on') {
-    Send 'rtgen 0' 4.0; LogFrames 'perf_gamerays'; Send "rtgen $rtgen"
     Send 'rr off' 5.0; LogFrames 'perf_norr'; Send 'gpuprofile 60 perf_norr' 3.0; Send 'rr on' 5.0
   }
   foreach ($key in 'ssr', 'windtrees', 'wind', 'npc', 'objblur', 'reflex') {
@@ -350,27 +340,6 @@ if ($Round -eq 'sharpen') {
   Send 'npc off' 2.0; LogFrames 'mv_none'
   Send 'wind on'; Send 'windtrees on'; Send 'npc on' 3.0; LogFrames 'mv_all2'
   Send "windtrees $trees"; Send "wind $wind"; Send "npc $npc"
-} elseif ($Round -eq 'rtfoliage') {
-  # The cost of alpha-tested foliage in our rays: a 30-frame GPU profile and a screenshot per setting (the game's;
-  # AO, shadow or both rays without the alpha test; AO rays at 1/2 and 1/4 of the game's length; shadows opaque
-  # beyond half the game's distance). Summarize with gpu_profile.py shots\gpuprofile_rf_*.csv. Restores the defaults.
-  $game = (Send 'rtsamples') -join ' '
-  $aoLength = [double]([regex]::Match($game, 'AO length ([\d.]+) m').Groups[1].Value)
-  $shadowFar = [double]([regex]::Match($game, 'beyond ([\d.]+) m').Groups[1].Value)
-  $rounds = [ordered]@{
-    base = @('rtalpha on on'); aoopaque = @('rtalpha off on'); shadowopaque = @('rtalpha on off')
-    bothopaque = @('rtalpha off off')
-    aohalf = @('rtalpha on on', ('rtaolen ' + ($aoLength / 2).ToString([cultureinfo]::InvariantCulture)))
-    aoquarter = @(('rtaolen ' + ($aoLength / 4).ToString([cultureinfo]::InvariantCulture)))
-    shadowfarhalf = @('rtaolen 0', ('rtshadowfar ' + ($shadowFar / 2).ToString([cultureinfo]::InvariantCulture)))
-    base2 = @('rtshadowfar 0')
-  }
-  foreach ($name in $rounds.Keys) {
-    foreach ($command in $rounds[$name]) { Send $command | Out-Null }
-    Start-Sleep -Seconds 1
-    Send "gpuprofile 30 rf_$name"; Send "capture rf_$name"
-  }
-  Send 'rtalpha game game'; Send 'rtaolen 0'; Send 'rtshadowfar 0'
 } elseif ($Round -eq 'water') {
   $ini = Get-Content (Join-Path $Folder 'EldenRingDLSS.ini') -ErrorAction SilentlyContinue
   $restore = if ($ini -match '^WaterReflections=0') { 'off' } else { 'on' }

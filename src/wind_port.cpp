@@ -98,16 +98,17 @@ bool WindPort::Init(ID3D12Device* device, uint32_t width, uint32_t height) {
 
 void WindPort::Shutdown() {
   ready_ = false;
+  DeferredReleaseList to_release;
   {
     std::unique_lock lock(pipelines_mutex_);
     for (auto& [game, psos] : pipelines_)
-      for (ID3D12PipelineState*& pso : psos.pso) Release(pso);
+      for (ID3D12PipelineState*& pso : psos.pso) to_release.Take(pso);
     pipelines_.clear();
-    for (auto& [game, replacement] : replacements_) Release(replacement.pso);
+    for (auto& [game, replacement] : replacements_) to_release.Take(replacement.pso);
     replacements_.clear();
-    for (auto& [layout, root] : roots_) Release(root);
+    for (auto& [layout, root] : roots_) to_release.Take(root);
     roots_.clear();
-    for (ID3D12PipelineState*& pso : retired_) Release(pso);
+    for (ID3D12PipelineState*& pso : retired_) to_release.Take(pso);
     retired_.clear();
   }
   Release(merge_pso_);
@@ -179,8 +180,10 @@ bool WindPort::AddPipeline(uint64_t pipeline, const std::string& name, Variant v
   const D3D12_SHADER_BYTECODE pixel[6] = {alpha_ps,     alpha_ps,
                                           alpha_ps,     {kWindPortPsDiscard, sizeof(kWindPortPsDiscard)},
                                           {nullptr, 0}, {kWindPortPs, sizeof(kWindPortPs)}};
+  // Only compile the 3 shipping velocity pipelines eagerly; slots 3-5 are developer cost-measurement modes.
+  const int pso_limit = cost_mode_.load(std::memory_order_relaxed) >= 5 ? 6 : 3;
   Pipelines psos;
-  for (int i = 0; i < 6; ++i) {
+  for (int i = 0; i < pso_limit; ++i) {
     d.VS = vs[i < 3 ? i : 0];
     d.PS = pixel[i];
     if (FAILED(device_->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&psos.pso[i])))) {
@@ -235,10 +238,11 @@ bool WindPort::AddReplacement(uint64_t pipeline, const std::string& name, Varian
       status_ = "replacement root signature creation failed for " + name;
       return false;
     }
+    DeferredReleaseList to_release;
     std::unique_lock lock(pipelines_mutex_);
     ID3D12RootSignature*& stored = roots_[layout_key];
     if (stored == nullptr) stored = made;
-    else Release(made);  // another thread was faster
+    else to_release.Take(made);  // another thread was faster
     root = stored;
   }
 
@@ -318,7 +322,7 @@ void WindPort::RemovePipeline(uint64_t pipeline) {
   const auto it = pipelines_.find(pipeline);
   if (it != pipelines_.end()) {
     for (ID3D12PipelineState* pso : it->second.pso)
-      retired_.push_back(pso);  // in-flight command lists may still use them; released at shutdown
+      if (pso != nullptr) retired_.push_back(pso);  // in-flight command lists may still use them; released at shutdown
     pipelines_.erase(it);
   }
   const auto replaced = replacements_.find(pipeline);
@@ -352,7 +356,9 @@ WindPort::Drawn WindPort::RecordDraw(ID3D12GraphicsCommandList* cmd, uint64_t pi
   const int mode = cost_mode_.load();
   if (mode == 4) return Drawn::kGameOnly;
   static const int kPso[8] = {0, 1, 2, 0, 0, 3, 4, 5};  // cost mode -> pipeline
-  cmd->SetPipelineState(psos.pso[kPso[mode >= 0 && mode < 8 ? mode : 0]]);
+  ID3D12PipelineState* target = psos.pso[kPso[mode >= 0 && mode < 8 ? mode : 0]];
+  if (target == nullptr) target = psos.pso[0];
+  cmd->SetPipelineState(target);
   const D3D12_CPU_DESCRIPTOR_HANDLE targets = rtv_heap_->GetCPUDescriptorHandleForHeapStart();
   cmd->OMSetRenderTargets(2, &targets, TRUE, &dsv);
   if (mode != 3) cmd->DrawIndexedInstanced(index_count, instance_count, first_index, vertex_offset, first_instance);

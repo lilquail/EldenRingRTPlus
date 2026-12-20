@@ -12,6 +12,8 @@
 #include <cstring>
 #include <string_view>
 
+#include "pe_pattern.hpp"
+
 namespace erdlss {
 namespace {
 
@@ -23,15 +25,6 @@ constexpr uint32_t kPhases = 0x64;   // int: jitter cycle length
 constexpr uint32_t kCounter = 0x124;  // int: position in the cycle (the jitter is Halton(counter + 1) - 0.5)
 constexpr uint32_t kDoubled = 0x10;   // byte: each position held for two frames (counter / 2)
 constexpr size_t kMaxFilters = 16;
-
-bool GuardedCopy(void* dst, const void* src, size_t size) {
-  __try {
-    std::memcpy(dst, src, size);
-    return true;
-  } __except (EXCEPTION_EXECUTE_HANDLER) {
-    return false;
-  }
-}
 
 // Positions of `value` in [begin, begin + count), guarded against the memory going away meanwhile.
 size_t ScanRegion(const uint64_t* begin, size_t count, uint64_t value, uintptr_t* out, size_t max) {

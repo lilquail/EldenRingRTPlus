@@ -1,4 +1,4 @@
-"""Generates the blue-noise tiles for rt_raygen.hlsl: src/blue_noise.hlsli with two 64x64 tiles of 8-bit ranks.
+"""Generates optional blue-noise tiles for sampling experiments: src/blue_noise.hlsli with two 64x64 tiles of 8-bit ranks.
 
 Void and cluster (Ulichney 1993): a Gaussian-filtered (sigma 1.5, toroidal) energy map; phase 1 ranks the ones of
 a relaxed initial pattern by removing the tightest cluster, phase 2 adds ones at the largest void up to half the
